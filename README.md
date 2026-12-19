@@ -79,11 +79,20 @@ Both screens come from the `mappy_view` shield in `boards/shields/mappy_view`.
   While typing over USB, the small arrow marks the selected slot. Below are
   both batteries (Mappy is the left half, the cat the right; `--` means not
   connected) and the current layer.
-- **Right:** Mappy runs from a cat while you type on either half, bouncing on
-  trampolines along the way.
+- **Right:** a game of Mappy-Land plays while you type on either half: all
+  eight worlds and the rooms inside them (17 stages), each with the original's
+  floor layouts, one picked at random every time. Mappy bounces, climbs and
+  swings from vines on his way to the exit, with the cats in pursuit. It
+  starts in a random stage, and stops a few seconds after you do, to save the
+  battery.
 
-`scripts/extract_mappy.py <sheet.png>` regenerates the artwork (`art.h`) from
-an NES tile sheet. Layout and drawing are in `render.c`.
+The artwork is generated, and only needs regenerating to change it:
+
+- `scripts/extract_mappy.py <Mappy tile sheet>` writes `art.h`, the left
+  half's icons and font (needs Python with Pillow).
+- `scripts/extract_mappy_land.py <Mappy-Land (USA) ROM>` writes `land.h`, the
+  stages and characters. Add a folder name to also get a picture of every
+  stage (needs Pillow). The ROM is not part of this repo.
 
 ## Making changes
 

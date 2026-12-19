@@ -1,9 +1,10 @@
-// Right half: Mappy runs from the cat while either half is being typed on.
+// Right half: runs the game while either half is being typed on.
 
 #define DT_DRV_COMPAT zmk_behavior_mappy_typing
 
 #include <zephyr/device.h>
 #include <zephyr/kernel.h>
+#include <zephyr/random/random.h>
 
 #include <drivers/behavior.h>
 #include <zmk/behavior.h>
@@ -13,9 +14,10 @@
 #include <zmk/events/split_peripheral_status_changed.h>
 #include <zmk/split/bluetooth/peripheral.h>
 
+#include "game.h"
 #include "screen.h"
 
-#define FRAME_MS 40 // 25 frames a second
+#define FRAME_MS 33 // 30 frames a second
 #define KEEP_RUNNING_MS 1000 // after the last key press
 
 static atomic_t last_typed_ms;
@@ -24,15 +26,9 @@ static atomic_t animating;
 static void frame_handler(struct k_work *work);
 static K_WORK_DELAYABLE_DEFINE(frame_work, frame_handler);
 
-static uint32_t frame; // only used on the display queue
-
-static void draw(bool running) {
-    struct chase_view v = {
-        .running = running,
-        .linked = zmk_split_bt_peripheral_is_connected(),
-        .frame = running ? ++frame : frame,
-    };
-    render_chase(screen_fb(), &v);
+// The game itself is only touched on the display queue.
+static void draw(void) {
+    game_draw(screen_fb(), zmk_split_bt_peripheral_is_connected());
     screen_show();
 }
 
@@ -42,19 +38,20 @@ static bool typed_recently(void) {
 
 static void frame_handler(struct k_work *work) {
     if (!atomic_get(&animating)) {
-        draw(false);
+        draw();
         return;
     }
-    // Finish any jump before standing still.
-    if (typed_recently() || !chase_can_stop(frame)) {
+    bool run = typed_recently();
+    if (run || !game_resting()) {
         // Schedule first, so drawing time doesn't slow the frame rate.
         k_work_schedule_for_queue(zmk_display_work_q(), &frame_work, K_MSEC(FRAME_MS));
-        draw(true);
+        game_step(run);
+        draw();
         return;
     }
-    // Stop, so nothing is redrawn until the next key press.
+    // Everyone stands still. Stop, so nothing is redrawn until the next key press.
     atomic_set(&animating, 0);
-    draw(false);
+    game_seed(k_cycle_get_32());
     // A key pressed just as we stopped would otherwise be missed.
     if (typed_recently() && atomic_cas(&animating, 0, 1)) {
         k_work_schedule_for_queue(zmk_display_work_q(), &frame_work, K_MSEC(FRAME_MS));
@@ -69,7 +66,8 @@ static void typed(void) {
 }
 
 void screen_start(void) {
-    render_chase(screen_fb(), &(struct chase_view){.linked = true});
+    game_init(sys_rand32_get());
+    game_draw(screen_fb(), true);
     k_work_schedule_for_queue(zmk_display_work_q(), &frame_work, K_NO_WAIT);
 }
 

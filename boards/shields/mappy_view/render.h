@@ -25,19 +25,8 @@ struct status_view {
     uint8_t beat; // changes while typing; the party marches in place to it
 };
 
-struct chase_view {
-    bool running;
-    bool linked;    // connected to the left half
-    uint32_t frame; // advances while running
-};
-
 // fb is 1 bit per pixel in the panel's native orientation; 1 = black.
 void render_status(uint8_t *fb, const struct status_view *v);
-void render_chase(uint8_t *fb, const struct chase_view *v);
-
-// False while someone is on or above a trampoline, so the chase should run on
-// for a moment instead of freezing in mid-air.
-bool chase_can_stop(uint32_t frame);
 
 // Convert to what the nice!view expects: leftmost pixel in bit 0, 1 = white.
 void to_panel(const uint8_t *fb, uint8_t *panel);
