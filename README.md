@@ -1,0 +1,141 @@
+# zmk-corne
+
+ZMK config for a wireless Corne (nice!nano v2 controllers, nice!view
+adapters running nice!epaper screens). The keymap is a port of the
+`crab_boom` Ferris Sweep QMK keymap (kept in `crab_boom/` for reference),
+with its vim macro layer stripped down to plain shortcuts.
+
+The firmware sends QWERTY keycodes and the OS keyboard layout is set to
+**US Dvorak**. Keycode names in `config/corne.keymap` are QWERTY; what you
+type is Dvorak (e.g. `LC(SEMI)` is Ctrl-S on screen).
+
+## Repo layout
+
+| Path                    | What it is                                         |
+|-------------------------|----------------------------------------------------|
+| `config/corne.keymap`   | Layers, hold-taps, combos, macros                  |
+| `config/corne.conf`     | Kconfig: display, debounce                         |
+| `config/west.yml`       | ZMK + `zmk-nice-oled` module versions              |
+| `build.yaml`            | Which halves/shields GitHub Actions builds         |
+| `.github/workflows/`    | Build workflow (ZMK's reusable user-config build)  |
+| `crab_boom/`            | Original QMK Sweep keymap, reference only          |
+
+## Layout
+
+The 34 Sweep keys sit on the inner 3×5 grid plus the middle and inner
+thumbs. The outer column and outer thumbs are extras.
+
+```
+ 0  1  2  3  4  5     6  7  8  9 10 11
+12 13 14 15 16 17    18 19 20 21 22 23
+24 25 26 27 28 29    30 31 32 33 34 35
+         36 37 38    39 40 41
+```
+
+### Layers
+
+| # | Layer    | Reached by                    | Contents |
+|---|----------|-------------------------------|----------|
+| 0 | BASE     | default                       | Dvorak (via OS). Hold A: FNC. Hold S/L: Ctrl, D: Alt, K: AltGr. Thumbs: Ctrl, Shift, Space/SYM, Backspace/EXT, Enter/GUI, SETTINGS |
+| 1 | SYM      | hold Space                    | Brackets, grouping, arithmetic/comparison symbols |
+| 2 | EXT      | hold Backspace                | Right-hand numpad, left-hand GUI/Ctrl/Alt/Shift, media keys |
+| 3 | FNC      | hold A                        | Arrows, Home/End, word jumps, tab switching, copy/cut/paste/undo/redo, select all, open line below, Shift toggle for selecting |
+| 4 | SETTINGS | hold Space + Backspace, or right outer thumb | Bootloader (Q and P positions), BT profiles 0–4 (home row), BT clear (Z) |
+| 5 | GMOD     | combo Backspace + Enter       | GUI+1..0 workspace switching; left Shift thumb moves windows |
+
+### Combos (BASE only, 35 ms)
+
+| Keys (QWERTY positions) | Sends |
+|-------------------------|-------|
+| C + V                   | Esc (also on FNC, i.e. Down + Up) |
+| I + O                   | Delete |
+| M + ,                   | Ctrl-A (tmux prefix) |
+| O + P                   | Save |
+| W + E                   | Tab |
+| Q + W                   | tmux prefix then `[` |
+| Backspace + Enter       | GMOD layer |
+
+### Timing
+
+| Setting                        | Value |
+|--------------------------------|-------|
+| Tapping term                   | 200 ms, `balanced` flavor (≈ QMK permissive hold) |
+| Quick-tap                      | 125 ms; 0 for Space and Enter |
+| Prior-idle (flow tap)          | 150 ms on home-row mods, 100 ms on A, none on thumbs |
+| Home-row mods                  | Only hold with the opposite hand or a thumb (≈ chordal hold) |
+| Retro-tap                      | Space, Backspace |
+| Debounce                       | 1 ms press / 5 ms release |
+
+All of this lives in the `behaviors` block at the top of
+`config/corne.keymap`.
+
+## Making changes
+
+1. Edit `config/corne.keymap` (or `config/corne.conf`).
+2. Check that every layer still has exactly 42 bindings.
+3. Commit and push. GitHub Actions builds both halves on every push,
+   pull request, or manual run (Actions → *Build ZMK firmware* → *Run
+   workflow*).
+
+The [ZMK keymap docs](https://zmk.dev/docs/keymaps) and
+[keycode list](https://zmk.dev/docs/keymaps/list-of-keycodes) are the
+references for syntax. [ZMK Keymap Editor](https://nickcoutsos.github.io/keymap-editor/)
+can also edit this repo visually.
+
+## Getting the firmware
+
+1. Open the repo on GitHub → **Actions** → the latest successful
+   *Build ZMK firmware* run.
+2. Download the **firmware** artifact (a zip) at the bottom of the run page.
+3. Unzip it. It contains one `.uf2` per half, named after the shield and
+   board, e.g. `corne_left-nice_view_adapter-nice_epaper-nice_nano_v2-zmk.uf2`
+   and the matching `corne_right…` file.
+
+## Flashing
+
+Flash each half separately over USB. Only the half that's plugged in gets
+updated.
+
+1. Plug one half into the computer.
+2. Put it into bootloader mode, either:
+   - double-tap the reset button on that half, or
+   - hold Space + Backspace (SETTINGS) and press the **Q** position for the
+     left half or the **P** position for the right half.
+3. A USB drive named `NICENANO` appears.
+4. Copy the matching `.uf2` onto it (left file to the left half, right
+   to the right). The drive ejects itself and the half reboots; an
+   "eject didn't complete" warning from the OS is normal.
+5. Repeat for the other half.
+
+On Linux, from the command line:
+
+```sh
+cp corne_left-*.uf2 /run/media/$USER/NICENANO/    # path varies by distro
+```
+
+The left half is the central (it talks to the computer); the right half
+connects to it. Always flash both halves after changing the keymap or
+config so they stay in sync.
+
+## Bluetooth
+
+- Select a profile: SETTINGS + home row (BT 0–4, starting at the A position).
+- Forget the current profile's pairing: SETTINGS + **Z** position, then
+  remove the keyboard from the host's Bluetooth list and re-pair.
+
+### Halves won't connect to each other
+
+Flash `settings_reset` firmware to both halves, then flash the normal
+firmware back:
+
+1. Add a build to `build.yaml`:
+   ```yaml
+     - board: nice_nano_v2
+       shield: settings_reset
+   ```
+2. Push, download, and flash `settings_reset-nice_nano_v2-zmk.uf2` to
+   **both** halves.
+3. Flash the normal left/right firmware again, then reset both halves at
+   the same time so they pair.
+4. Re-pair with your computers (all BT bonds are wiped).
+5. Remove the `settings_reset` entry from `build.yaml` when done.

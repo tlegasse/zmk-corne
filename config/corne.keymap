@@ -1,88 +1,271 @@
 /*
- * Copyright (c) 2020 The ZMK Contributors
+ * Corne port of the crab_boom Ferris Sweep (QMK) keymap.
  *
- * SPDX-License-Identifier: MIT
+ * The 34-key Sweep layout sits on the inner 3x5 + middle/inner thumbs.
+ * The outer column and the two outer thumbs are extras.
+ *
+ * Like crab_boom, the firmware sends QWERTY keycodes and the OS is set to
+ * US Dvorak. Comments below name the keycodes, not what Dvorak prints.
+ *
+ * Key positions (Corne, 42 keys):
+ *  0  1  2  3  4  5     6  7  8  9 10 11
+ * 12 13 14 15 16 17    18 19 20 21 22 23
+ * 24 25 26 27 28 29    30 31 32 33 34 35
+ *          36 37 38    39 40 41
  */
 
 #include <behaviors.dtsi>
 #include <dt-bindings/zmk/bt.h>
 #include <dt-bindings/zmk/keys.h>
 
-&mt {
-    compatible = "zmk,behavior-hold-tap";
-    #binding-cells = <2>;
-    flavor = "balanced";
-    tapping-term-ms = <145>;
-    quick-tap-ms = <150>;  // Increased to make double-taps more reliable
-    require-prior-idle-ms = <100>;  // Slightly reduced to improve responsiveness
-    hold-trigger-key-positions = <0>;  // This makes hold trigger immediately when another key is pressed
-    hold-trigger-on-release;  // This can help with quick layer changes
-};
+#define BASE     0
+#define SYM      1
+#define EXT      2
+#define FNC      3
+#define SETTINGS 4
+#define GMOD     5
+
+#define KEYS_L 0 1 2 3 4 5 12 13 14 15 16 17 24 25 26 27 28 29
+#define KEYS_R 6 7 8 9 10 11 18 19 20 21 22 23 30 31 32 33 34 35
+#define THUMBS 36 37 38 39 40 41
+
+// Timing (from crab_boom config.h)
+#define TAPPING_TERM   200
+#define QUICK_TAP_TERM 125
+#define FLOW_TAP_TERM  150
+#define COMBO_TERM     35
+
+// Ctrl+I / Ctrl+B are the QWERTY keycodes for Ctrl+C / Ctrl+X on Dvorak
+#define COPY LC(I)
+#define CUT  LC(B)
 
 / {
-    combos {
-        compatible = "zmk,combos";
+    behaviors {
+        // Home-row mods. "balanced" = QMK PERMISSIVE_HOLD.
+        // hold-trigger-key-positions + on-release = QMK CHORDAL_HOLD
+        // (mods only resolve as holds with the opposite hand or a thumb).
+        // require-prior-idle-ms = QMK FLOW_TAP_TERM.
+        hm_l: home_row_mod_left {
+            compatible = "zmk,behavior-hold-tap";
+            #binding-cells = <2>;
+            bindings = <&kp>, <&kp>;
+            flavor = "balanced";
+            tapping-term-ms = <TAPPING_TERM>;
+            quick-tap-ms = <QUICK_TAP_TERM>;
+            require-prior-idle-ms = <FLOW_TAP_TERM>;
+            hold-trigger-key-positions = <KEYS_R THUMBS>;
+            hold-trigger-on-release;
+        };
 
-        tmux_prefix {
-            bindings = <&kp LC(A)>;
-            key-positions = <32 31>;
+        hm_r: home_row_mod_right {
+            compatible = "zmk,behavior-hold-tap";
+            #binding-cells = <2>;
+            bindings = <&kp>, <&kp>;
+            flavor = "balanced";
+            tapping-term-ms = <TAPPING_TERM>;
+            quick-tap-ms = <QUICK_TAP_TERM>;
+            require-prior-idle-ms = <FLOW_TAP_TERM>;
+            hold-trigger-key-positions = <KEYS_L THUMBS>;
+            hold-trigger-on-release;
+        };
+
+        // A -> FNC. No chordal restriction (FNC is mostly on the left hand),
+        // shorter flow-tap so FNC comes up soon after typing.
+        lt_a: layer_tap_a {
+            compatible = "zmk,behavior-hold-tap";
+            #binding-cells = <2>;
+            bindings = <&mo>, <&kp>;
+            flavor = "balanced";
+            tapping-term-ms = <TAPPING_TERM>;
+            quick-tap-ms = <QUICK_TAP_TERM>;
+            require-prior-idle-ms = <100>;
+        };
+
+        // Space -> SYM. No quick-tap (space then held space = SYM),
+        // no flow-tap, retro-tap on.
+        lt_spc: layer_tap_space {
+            compatible = "zmk,behavior-hold-tap";
+            #binding-cells = <2>;
+            bindings = <&mo>, <&kp>;
+            flavor = "balanced";
+            tapping-term-ms = <TAPPING_TERM>;
+            quick-tap-ms = <0>;
+            retro-tap;
+        };
+
+        // Backspace -> EXT. Quick-tap kept so a tap-then-hold auto-repeats
+        // backspace, retro-tap on.
+        lt_bspc: layer_tap_bspc {
+            compatible = "zmk,behavior-hold-tap";
+            #binding-cells = <2>;
+            bindings = <&mo>, <&kp>;
+            flavor = "balanced";
+            tapping-term-ms = <TAPPING_TERM>;
+            quick-tap-ms = <QUICK_TAP_TERM>;
+            retro-tap;
+        };
+
+        // Enter -> GUI. No quick-tap, no retro-tap (a stray Enter runs commands).
+        mt_ent: mod_tap_enter {
+            compatible = "zmk,behavior-hold-tap";
+            #binding-cells = <2>;
+            bindings = <&kp>, <&kp>;
+            flavor = "balanced";
+            tapping-term-ms = <TAPPING_TERM>;
+            quick-tap-ms = <0>;
         };
     };
 
-    behaviors {
+    macros {
+        // tmux prefix (C-a) then '-' keycode ('[' on Dvorak)
+        tmux_srch: tmux_srch {
+            compatible = "zmk,behavior-macro";
+            #binding-cells = <0>;
+            bindings = <&macro_tap &kp LC(A) &kp MINUS>;
+        };
+
+        // Open a new line below (vim "o")
+        open_line: open_line {
+            compatible = "zmk,behavior-macro";
+            #binding-cells = <0>;
+            bindings = <&macro_tap &kp END &kp RET>;
+        };
+    };
+
+    combos {
+        compatible = "zmk,combos";
+
+        // C + V: Esc (also Down + Up on FNC)
+        esc {
+            timeout-ms = <COMBO_TERM>;
+            key-positions = <27 28>;
+            bindings = <&kp ESC>;
+            layers = <BASE FNC>;
+        };
+
+        // I + O: Delete
+        del {
+            timeout-ms = <COMBO_TERM>;
+            key-positions = <8 9>;
+            bindings = <&kp DEL>;
+            layers = <BASE>;
+        };
+
+        // M + ,: C-a (tmux prefix)
+        ctrl_a {
+            timeout-ms = <COMBO_TERM>;
+            key-positions = <31 32>;
+            bindings = <&kp LC(A)>;
+            layers = <BASE>;
+        };
+
+        // O + P: save (C-; -> C-s on Dvorak)
+        save {
+            timeout-ms = <COMBO_TERM>;
+            key-positions = <9 10>;
+            bindings = <&kp LC(SEMI)>;
+            layers = <BASE>;
+        };
+
+        // W + E: Tab
+        tab {
+            timeout-ms = <COMBO_TERM>;
+            key-positions = <2 3>;
+            bindings = <&kp TAB>;
+            layers = <BASE>;
+        };
+
+        // Q + W: tmux search
+        tmux_search {
+            timeout-ms = <COMBO_TERM>;
+            key-positions = <1 2>;
+            bindings = <&tmux_srch>;
+            layers = <BASE>;
+        };
+
+        // Backspace + Enter: GMOD (workspaces)
+        gmod {
+            timeout-ms = <COMBO_TERM>;
+            key-positions = <39 40>;
+            bindings = <&mo GMOD>;
+            layers = <BASE>;
+        };
+    };
+
+    // Space + Backspace held together: SETTINGS
+    conditional_layers {
+        compatible = "zmk,conditional-layers";
+        settings {
+            if-layers = <SYM EXT>;
+            then-layer = <SETTINGS>;
+        };
     };
 
     keymap {
         compatible = "zmk,keymap";
 
-        Home {
-            // -----------------------------------------------------------------------------------------
-            // |  TAB |  Q  |  W  |  E  |  R  |  T  |   |  Y  |  U   |  I  |  O  |  P  | BSPC |
-            // | CTRL |  A  |  S  |  D  |  F  |  G  |   |  H  |  J   |  K  |  L  |  ;  |  '   |
-            // | SHFT |  Z  |  X  |  C  |  V  |  B  |   |  N  |  M   |  ,  |  .  |  /  | ESC  |
-            //                    | GUI | LWR | SPC |   | ENT | RSE  | ALT |
-
+        base {
+            display-name = "Base";
             bindings = <
-&kp GRAVE     &kp Q    &kp W        &kp E           &kp R           &kp T          &kp Y            &kp U    &kp I           &kp O        &kp P     &kp DELETE
-&kp ESCAPE    &lt 1 A  &mt LCTRL S  &mt LEFT_ALT D  &kp F           &kp G          &kp H            &kp J    &mt LEFT_ALT K  &mt LCTRL L  &kp SEMI  &kp TAB
-&kp LEFT_GUI  &kp Z    &kp X        &kp C           &kp V           &kp B          &kp N            &kp M    &kp COMMA       &kp DOT      &kp FSLH  &kp LEFT_BRACKET
-                                    &kp LCTRL       &kp LEFT_SHIFT  &lt 3 SPACE    &lt 2 BACKSPACE  &kp RET  &mo 4
+&kp GRAVE     &kp Q          &kp W           &kp E             &kp R         &kp T              &kp Y               &kp U          &kp I             &kp O           &kp P     &kp DEL
+&kp ESC       &lt_a FNC A    &hm_l LCTRL S   &hm_l LALT D      &kp F         &kp G              &kp H               &kp J          &hm_r RALT K      &hm_r RCTRL L   &kp SEMI  &kp TAB
+&kp LGUI      &kp Z          &kp X           &kp C             &kp V         &kp B              &kp N               &kp M          &kp COMMA         &kp DOT         &kp FSLH  &kp LBKT
+                                             &kp LCTRL         &kp LSHFT     &lt_spc SYM SPACE  &lt_bspc EXT BSPC   &mt_ent LGUI RET  &mo SETTINGS
             >;
         };
 
-        Nav {
+        sym {
+            display-name = "Sym";
             bindings = <
-&trans  &trans  &kp HOME  &kp END         &kp LC(PERIOD)  &kp LC(I)    &trans              &trans          &trans         &kp LC(T)      &kp RIGHT      &trans
-&trans  &trans  &trans    &kp LC(A)       &kp LC(SLASH)   &kp TAB      &kp LC(B)           &kp LEFT_ARROW  &trans         &kp LC(PG_UP)  &kp LC(PG_DN)  &trans
-&trans  &trans  &trans    &kp DOWN_ARROW  &kp UP_ARROW    &trans       &kp LC(LEFT_ARROW)  &trans          &kp LC(RIGHT)  &trans         &kp LC(Y)      &trans
-                          &trans          &trans          &trans       &trans              &trans          &trans
+&trans  &kp LS(Q)   &kp LS(W)   &kp LS(E)    &kp LS(N5)    &kp TILDE    &kp GRAVE    &kp LS(N2)    &kp LS(N3)   &kp MINUS     &kp EQUAL     &trans
+&trans  &kp LS(N1)  &kp LS(N7)  &kp SQT      &kp LS(RBKT)  &kp LS(N4)   &kp LS(N6)   &kp LS(N9)    &kp LS(N0)   &kp LS(MINUS) &kp LS(EQUAL) &trans
+&trans  &kp LS(Z)   &kp LS(N8)  &kp LS(SQT)  &kp RBKT      &trans       &trans       &kp LS(BSLH)  &kp BSLH     &kp LS(LBKT)  &kp LBKT      &trans
+                                &trans       &trans        &trans       &trans       &trans        &trans
             >;
         };
 
-        Numbers {
+        ext {
+            display-name = "Ext";
             bindings = <
-&trans  &trans      &trans          &trans        &trans        &trans        &trans  &kp NUMBER_1  &kp NUMBER_2  &kp NUMBER_3  &trans        &trans
-&trans  &trans      &trans          &trans        &trans        &trans        &trans  &kp NUMBER_4  &kp NUMBER_5  &kp NUMBER_6  &kp NUMBER_0  &trans
-&trans  &kp C_PLAY  &kp C_PREVIOUS  &kp C_VOL_DN  &kp C_VOL_UP  &kp K_NEXT    &trans  &kp NUMBER_7  &kp NUMBER_8  &kp NUMBER_9  &trans        &trans
-                                    &trans        &trans        &trans        &trans  &trans        &trans
+&trans  &trans       &trans      &trans        &trans        &trans       &trans  &kp N1  &kp N2  &kp N3  &kp LS(RBKT)  &trans
+&trans  &kp LGUI     &kp LCTRL   &kp LALT      &kp LSHFT     &trans       &trans  &kp N4  &kp N5  &kp N6  &kp N0        &trans
+&trans  &kp C_PP     &kp C_PREV  &kp C_VOL_DN  &kp C_VOL_UP  &kp C_NEXT   &trans  &kp N7  &kp N8  &kp N9  &kp SQT       &trans
+                                 &trans        &trans        &trans       &trans  &trans  &trans
             >;
         };
 
-        Symbols {
+        // Held with A. Arrows/editing; vim letters on Dvorak, minus the
+        // vim macro engine (counts, yy/dd, operators).
+        fnc {
+            display-name = "Fnc";
             bindings = <
-&trans  &kp LS(Q)         &kp LS(W)   &kp LS(E)     &kp LS(N5)             &kp TILDE           &kp GRAVE         &kp LS(NUMBER_2)   &kp LS(NUMBER_3)  &kp MINUS             &kp EQUAL      &trans
-&trans  &kp LS(NUMBER_1)  &kp LS(N7)  &kp SQT       &kp LS(RIGHT_BRACKET)  &kp LS(NUMBER_4)    &kp LS(NUMBER_6)  &kp LS(N9)         &kp LS(N0)        &kp LS(MINUS)         &kp LS(EQUAL)  &trans
-&trans  &kp LS(Z)         &kp LS(N8)  &kp LS(APOS)  &kp RIGHT_BRACKET      &trans              &trans            &kp LS(BACKSLASH)  &kp BACKSLASH     &kp LS(LEFT_BRACKET)  &kp LBKT       &trans
-                                      &trans        &trans                 &trans              &trans            &trans             &trans
+&trans  &trans      &kp HOME    &kp END       &kp LC(DOT)    &kp COPY        &trans        &kp LC(HOME)  &trans       &kp LC(T)      &kp RIGHT      &trans
+&trans  &trans      &open_line  &kp LC(A)     &kp LC(FSLH)   &kp TAB         &kp CUT       &kp LEFT   &trans         &kp LC(PG_UP)  &kp LC(PG_DN)  &trans
+&trans  &trans      &trans      &kp DOWN      &kp UP         &kp DEL         &kp LC(LEFT)  &trans     &kp LC(RIGHT)  &kt RSHFT      &kp LC(Y)      &trans
+                                &trans        &trans         &trans          &trans        &trans     &trans
             >;
         };
 
-        BT {
+        // Space + Backspace held together
+        settings {
+            display-name = "Settings";
             bindings = <
-&trans      &trans        &trans        &trans        &trans        &trans          &trans  &trans  &trans  &trans  &trans  &trans
-&bt BT_CLR  &bt BT_SEL 0  &bt BT_SEL 1  &bt BT_SEL 2  &bt BT_SEL 3  &bt BT_SEL 4    &trans  &trans  &trans  &trans  &trans  &trans
-&trans      &trans        &trans        &trans        &trans        &trans          &trans  &trans  &trans  &trans  &trans  &trans
-                                        &trans        &trans        &trans          &trans  &trans  &trans
+&trans  &bootloader   &none         &none         &none         &none          &none  &none  &none  &none  &bootloader  &trans
+&trans  &bt BT_SEL 0  &bt BT_SEL 1  &bt BT_SEL 2  &bt BT_SEL 3  &bt BT_SEL 4   &none  &none  &none  &none  &none        &trans
+&trans  &bt BT_CLR    &none         &none         &none         &none          &none  &none  &none  &none  &none        &trans
+                                    &none         &none         &trans         &trans &none  &none
+            >;
+        };
+
+        // Backspace + Enter combo: GUI+number workspaces, Shift on the
+        // left thumb to move windows.
+        gmod {
+            display-name = "GMod";
+            bindings = <
+&trans  &trans  &trans  &trans  &trans     &trans  &trans  &kp LG(N1)  &kp LG(N2)  &kp LG(N3)  &trans      &trans
+&trans  &trans  &trans  &trans  &trans     &trans  &trans  &kp LG(N4)  &kp LG(N5)  &kp LG(N6)  &kp LG(N0)  &trans
+&trans  &trans  &trans  &trans  &trans     &trans  &trans  &kp LG(N7)  &kp LG(N8)  &kp LG(N9)  &trans      &trans
+                        &trans  &kp LSHFT  &trans  &trans  &trans      &trans
             >;
         };
     };
