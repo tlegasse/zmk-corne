@@ -1,0 +1,5 @@
+description: Tells the right half's screen that a key was pressed on the left half
+
+compatible: "zmk,behavior-mappy-typing"
+
+include: zero_param.yaml

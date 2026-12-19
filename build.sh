@@ -22,7 +22,7 @@ OUT="$REPO/firmware"
 # Keep in sync with build.yaml / the CI workflow.
 IMAGE="zmkfirmware/zmk-build-arm:stable"
 BOARD="nice_nano_v2"
-SHIELD_EXTRAS="nice_view_adapter nice_epaper"
+SHIELD_EXTRAS="nice_view_adapter mappy_view"
 
 # The only west projects this board needs. Skipping the other chip vendors'
 # HALs saves over 1 GB. If a build ever reports a missing module, add it here.

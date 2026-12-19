@@ -40,7 +40,7 @@ thumbs. The outer column and outer thumbs are extras.
 | 1 | SYM      | hold Space                    | Brackets, grouping, arithmetic/comparison symbols |
 | 2 | EXT      | hold Backspace                | Right-hand numpad, left-hand GUI/Ctrl/Alt/Shift, media keys |
 | 3 | FNC      | hold A                        | Arrows, Home/End, word jumps, tab switching, copy/cut/paste/undo/redo, select all, open line below, Shift toggle for selecting |
-| 4 | SETTINGS | hold Space + Backspace, or right outer thumb | Bootloader (Q and P positions), BT profiles 0–4 (home row), BT clear (Z) |
+| 4 | SETTINGS | hold Space + Backspace, or right outer thumb | Bootloader (Q and P positions), Bluetooth slots 1–5 and reset-all on the number keys (see [Bluetooth](#bluetooth)) |
 | 5 | GMOD     | combo Backspace + Enter       | GUI+1..0 workspace switching; left Shift thumb moves windows |
 
 ### Combos (BASE only, 35 ms)
@@ -69,6 +69,22 @@ thumbs. The outer column and outer thumbs are extras.
 All of this lives in the `behaviors` block at the top of
 `config/corne.keymap`.
 
+## Displays
+
+Both screens come from the `mappy_view` shield in `boards/shields/mappy_view`.
+
+- **Left:** an NES-style menu. The hand points at where your typing goes: USB,
+  or one of the five Bluetooth slots. A slot is `ON` (connected), `OFF`
+  (paired, not connected), `PAIR` (empty and ready to pair) or `...` (empty).
+  While typing over USB, the small arrow marks the selected slot. Below are
+  both batteries (Mappy is the left half, the cat the right; `--` means not
+  connected) and the current layer.
+- **Right:** Mappy runs from a cat while you type on either half, bouncing on
+  trampolines along the way.
+
+`scripts/extract_mappy.py <sheet.png>` regenerates the artwork (`art.h`) from
+an NES tile sheet. Layout and drawing are in `render.c`.
+
 ## Making changes
 
 1. Edit `config/corne.keymap` (or `config/corne.conf`).
@@ -84,11 +100,19 @@ can also edit this repo visually.
 
 ## Getting the firmware
 
+### Build locally
+
+With Docker installed, run `./build.sh`. It writes
+`firmware/corne_left.uf2` and `firmware/corne_right.uf2`. See
+`./build.sh --help` for options.
+
+### Download from GitHub
+
 1. Open the repo on GitHub → **Actions** → the latest successful
    *Build ZMK firmware* run.
 2. Download the **firmware** artifact (a zip) at the bottom of the run page.
 3. Unzip it. It contains one `.uf2` per half, named after the shield and
-   board, e.g. `corne_left-nice_view_adapter-nice_epaper-nice_nano_v2-zmk.uf2`
+   board, e.g. `corne_left-nice_view_adapter-mappy_view-nice_nano_v2-zmk.uf2`
    and the matching `corne_right…` file.
 
 ## Flashing
@@ -107,11 +131,15 @@ updated.
    "eject didn't complete" warning from the OS is normal.
 5. Repeat for the other half.
 
-On Linux, from the command line:
+On Linux, `flash.sh` does steps 3 and 4 with the locally built firmware:
 
 ```sh
-cp corne_left-*.uf2 /run/media/$USER/NICENANO/    # path varies by distro
+./flash.sh            # both halves, prompting for each
+./flash.sh left       # one half
+./flash.sh --build    # build first, then flash both
 ```
+
+It can't tell the halves apart, so check that the right one is plugged in.
 
 The left half is the central (it talks to the computer); the right half
 connects to it. Always flash both halves after changing the keymap or
@@ -119,9 +147,17 @@ config so they stay in sync.
 
 ## Bluetooth
 
-- Select a profile: SETTINGS + home row (BT 0–4, starting at the A position).
-- Forget the current profile's pairing: SETTINGS + **Z** position, then
-  remove the keyboard from the host's Bluetooth list and re-pair.
+Hold SETTINGS (Space + Backspace) and press a number, in the same place as on
+EXT:
+
+- **1–5:** switch to that slot.
+- **Shift + 1–5:** forget the device in that slot and pair a new one. Shift is
+  the F position, as on EXT.
+- **0:** forget every paired device. The two halves stay paired to each other.
+
+If a computer connects and drops over and over, one side has forgotten the
+pairing. Clear the slot, remove "Corne" from the computer's Bluetooth list,
+and pair again.
 
 ### Halves won't connect to each other
 

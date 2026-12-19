@@ -1,0 +1,9 @@
+description: Battery sensor that smooths the readings of another battery sensor
+
+compatible: "zmk,battery-smoothed"
+
+properties:
+  source:
+    type: phandle
+    required: true
+    description: The battery sensor to read

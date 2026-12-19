@@ -1,0 +1,39 @@
+/*
+ * Copyright (c) 2022 The ZMK Contributors
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+&nice_view_spi {
+    status = "okay";
+    nice_view: ls0xx@0 {
+        compatible = "sharp,ls0xx";
+        spi-max-frequency = <1000000>;
+        reg = <0>;
+        width = <160>;
+        height = <68>;
+    };
+};
+
+/ {
+    chosen {
+        zmk,battery = &battery_smooth;
+        zephyr,display = &nice_view;
+    };
+};
+
+/ {
+    battery_smooth: battery_smooth {
+        compatible = "zmk,battery-smoothed";
+        source = <&vbatt>;
+    };
+
+    behaviors {
+        // The left half triggers this on the right half when you type.
+        // Split behavior names are limited to 8 characters.
+        mappy: mappy {
+            compatible = "zmk,behavior-mappy-typing";
+            #binding-cells = <0>;
+        };
+    };
+};
