@@ -19,5 +19,5 @@ void game_step(bool run);
 // True once everyone stands still, so nothing needs redrawing.
 bool game_resting(void);
 
-// linked: connected to the left half.
+// fb: see draw.h. linked: connected to the left half.
 void game_draw(uint8_t *fb, bool linked);

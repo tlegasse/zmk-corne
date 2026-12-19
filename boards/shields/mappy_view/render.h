@@ -1,15 +1,12 @@
-// Drawing code for both screens. Plain C with no Zephyr dependencies, so it
-// can also be compiled on a computer to preview the result.
+// The left half's picture: Mappy's house at night, with the connections and
+// batteries worked into it. Plain C with no Zephyr dependencies, so it can also
+// be compiled on a computer to preview the result.
 #pragma once
 
 #include <stdbool.h>
 #include <stdint.h>
 
-// The panel is 160x68 but mounted on its side: we draw in portrait.
-#define SCREEN_W 68
-#define SCREEN_H 160
-#define FB_STRIDE (SCREEN_H / 8)
-#define FB_SIZE (FB_STRIDE * SCREEN_W)
+#include "draw.h"
 
 #define STATUS_PROFILES 5
 #define BATTERY_UNKNOWN 0xff
@@ -22,11 +19,10 @@ struct status_view {
     uint8_t battery_left;
     uint8_t battery_right; // or BATTERY_UNKNOWN when that half is not connected
     const char *layer;
-    uint8_t beat; // changes while typing; the party marches in place to it
 };
 
-// fb is 1 bit per pixel in the panel's native orientation; 1 = black.
-void render_status(uint8_t *fb, const struct status_view *v);
+// Advance by one frame, in which this many keys were pressed. With typing
+// false, all comes to a halt; returns false once it has.
+bool house_step(bool typing, int keys);
 
-// Convert to what the nice!view expects: leftmost pixel in bit 0, 1 = white.
-void to_panel(const uint8_t *fb, uint8_t *panel);
+void house_draw(uint8_t *fb, const struct status_view *v);

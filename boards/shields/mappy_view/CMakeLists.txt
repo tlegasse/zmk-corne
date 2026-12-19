@@ -7,4 +7,6 @@ if(CONFIG_MAPPY_VIEW)
   else()
     zephyr_library_sources(chase.c game.c)
   endif()
+  # Drawing has to fit between two pictures; see screen.c.
+  set_source_files_properties(draw.c render.c game.c PROPERTIES COMPILE_OPTIONS -O2)
 endif()

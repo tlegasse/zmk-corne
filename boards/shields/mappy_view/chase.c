@@ -8,7 +8,6 @@
 
 #include <drivers/behavior.h>
 #include <zmk/behavior.h>
-#include <zmk/display.h>
 #include <zmk/event_manager.h>
 #include <zmk/events/position_state_changed.h>
 #include <zmk/events/split_peripheral_status_changed.h>
@@ -17,70 +16,28 @@
 #include "game.h"
 #include "screen.h"
 
-#define FRAME_MS 33 // 30 frames a second
-#define KEEP_RUNNING_MS 1000 // after the last key press
+const uint32_t screen_keep_moving_ms = 30000;
 
-static atomic_t last_typed_ms;
-static atomic_t animating;
+void screen_start(void) { game_init(sys_rand32_get()); }
 
-static void frame_handler(struct k_work *work);
-static K_WORK_DELAYABLE_DEFINE(frame_work, frame_handler);
-
-// The game itself is only touched on the display queue.
-static void draw(void) {
-    game_draw(screen_fb(), zmk_split_bt_peripheral_is_connected());
-    screen_show();
-}
-
-static bool typed_recently(void) {
-    return k_uptime_get_32() - (uint32_t)atomic_get(&last_typed_ms) < KEEP_RUNNING_MS;
-}
-
-static void frame_handler(struct k_work *work) {
-    if (!atomic_get(&animating)) {
-        draw();
-        return;
+bool screen_step(bool typing) {
+    game_step(typing);
+    if (typing || !game_resting()) {
+        return true;
     }
-    bool run = typed_recently();
-    if (run || !game_resting()) {
-        // Schedule first, so drawing time doesn't slow the frame rate.
-        k_work_schedule_for_queue(zmk_display_work_q(), &frame_work, K_MSEC(FRAME_MS));
-        game_step(run);
-        draw();
-        return;
-    }
-    // Everyone stands still. Stop, so nothing is redrawn until the next key press.
-    atomic_set(&animating, 0);
     game_seed(k_cycle_get_32());
-    // A key pressed just as we stopped would otherwise be missed.
-    if (typed_recently() && atomic_cas(&animating, 0, 1)) {
-        k_work_schedule_for_queue(zmk_display_work_q(), &frame_work, K_MSEC(FRAME_MS));
-    }
+    return false;
 }
 
-static void typed(void) {
-    atomic_set(&last_typed_ms, k_uptime_get_32());
-    if (zmk_display_is_initialized() && atomic_cas(&animating, 0, 1)) {
-        k_work_reschedule_for_queue(zmk_display_work_q(), &frame_work, K_NO_WAIT);
-    }
-}
-
-void screen_start(void) {
-    game_init(sys_rand32_get());
-    game_draw(screen_fb(), true);
-    k_work_schedule_for_queue(zmk_display_work_q(), &frame_work, K_NO_WAIT);
-}
+void screen_draw(uint8_t *fb) { game_draw(fb, zmk_split_bt_peripheral_is_connected()); }
 
 static int chase_listener(const zmk_event_t *eh) {
     const struct zmk_position_state_changed *key = as_zmk_position_state_changed(eh);
 
-    if (key) {
-        if (key->state) {
-            typed();
-        }
-    } else if (zmk_display_is_initialized()) {
-        // Connection to the left half changed: redraw.
-        k_work_schedule_for_queue(zmk_display_work_q(), &frame_work, K_NO_WAIT);
+    if (!key) {
+        screen_redraw(); // connected to the left half, or lost it
+    } else if (key->state) {
+        screen_wake();
     }
     return ZMK_EV_EVENT_BUBBLE;
 }
@@ -92,7 +49,7 @@ ZMK_SUBSCRIPTION(mappy_chase, zmk_split_peripheral_status_changed);
 // Triggered by the left half; see typing_listener() in status.c.
 static int on_typing_signal(struct zmk_behavior_binding *binding,
                             struct zmk_behavior_binding_event event) {
-    typed();
+    screen_wake();
     return ZMK_BEHAVIOR_OPAQUE;
 }
 

@@ -3,9 +3,9 @@
 
     scripts/extract_mappy_land.py "~/Downloads/Mappy-Land (USA).nes" [preview folder]
 
-Writes boards/shields/mappy_view/land.h. Only needed when changing the
-artwork: the generated header is what the firmware build uses. The ROM is only
-read. With a preview folder, also draws every stage there (needs Pillow).
+Writes land.h (the stages) and cast.h (the characters) to
+boards/shields/mappy_view. Only needed when changing the artwork: the
+generated headers are what the firmware build uses. The ROM is only read. With a preview folder, also draws every stage there (needs Pillow).
 
 Where things are in the ROM (mapper 4; worked out by disassembling it):
 
@@ -23,7 +23,7 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
-OUT = Path(__file__).resolve().parent.parent / "boards/shields/mappy_view/land.h"
+OUT = Path(__file__).resolve().parent.parent / "boards/shields/mappy_view"
 ROWS, TOP = 20, 3  # tile rows on screen, and the first of the game's 24 that is
 FLOOR_ROWS = (4, 9, 14, 19)  # on-screen tile rows of the four floors
 
@@ -68,12 +68,16 @@ SPRITES = {
     "boss_jump": [[(398, "m"), (399, "m"), (400, "m")]],
     "cheese": [[(118,), (119,)]],
 }
-# Tile colors drawn black, per character
-INK = {"mappy": "blue", "cat": "red", "boss": "white", "cheese": "red"}
+# How to draw tile colors 0 to 3, per character. Enclosed 0 is part of the drawing.
+WHITE, BLACK, GRAY = "white", "black", "gray"
+PAINT = {
+    "mappy": (BLACK, WHITE, BLACK, WHITE),
+    "cat": (BLACK, WHITE, GRAY, WHITE),
+    "boss": (BLACK, WHITE, BLACK, GRAY),
+    "cheese": (BLACK, GRAY, BLACK, WHITE),
+}
 # These frames face left in the ROM; we run right.
 FLIP = {"mappy_run", "mappy_hop", "cat_run", "boss_run"}
-
-NONE, RED, BLUE, WHITE = range(4)  # the colors of a tile, by their number
 
 BANK = 8192
 PRG = CHR = b""
@@ -251,16 +255,15 @@ def layout(world, room, rnd, width, finish, name):
     return {"patterns": patterns, "ways": ways, "shafts": shafts, "cheese": cheese}
 
 
-def dither(eighths, x, y):
-    """Patterns that repeat every 2 or 4 pixels, so they scroll without shimmering."""
-    order = [[0, 4, 2, 6], [3, 7, 1, 5], [2, 6, 0, 4], [1, 5, 3, 7]]
+def dither(eighths, x, y, plane):
+    """Gray is two pictures shown in turn, 60 times a second in all, so a pixel
+    black in only one of them is 50% gray. The pattern swaps places, which hides
+    the flicker, and makes either picture a fair one when the game stands still.
+    """
     if eighths == 4:
-        return (x + y) % 2 == 0
-    if eighths == 2:
-        return x % 2 == 0 and y % 2 == 0
-    if eighths == 6:
-        return not (x % 2 == 0 and y % 2 == 0)
-    return order[y % 4][x % 4] < eighths
+        return (x + y + plane) % 2
+    corner = x % 2 == plane and y % 2 == plane
+    return {0: 0, 2: int(corner), 6: int(not corner), 8: 1}[eighths]
 
 
 def shade_of(name, color):
@@ -274,7 +277,7 @@ def shade_of(name, color):
 
 
 def scene_bitmap(name, cells):
-    """Black pixels of a scene as rows of 0/1."""
+    """The two pictures of a scene, each as rows of 0/1 (1 = black)."""
     w, h = len(cells) * 8, ROWS * 8
     sky = cells[0][0][1][0]
     color = [[0] * w for _ in range(h)]
@@ -288,31 +291,28 @@ def scene_bitmap(name, cells):
                     k = palette[v]
                     color[r * 8 + y][c * 8 + x] = k
                     shade[r * 8 + y][c * 8 + x] = 8 if n in SOLID and k != sky else shades[k]
-    out = [[0] * w for _ in range(h)]
+    out = [[[0] * w for _ in range(h)] for _ in range(2)]
     for y in range(h):
         for x in range(w):
             s = shade[y][x]
-            out[y][x] = int(dither(s, x, y))
+            for plane in range(2):
+                out[plane][y][x] = dither(s, x, y, plane)
             # Outline where two light colors meet; they would merge otherwise.
             if s <= 2:
                 for i, j in ((x + 1, y), (x, y + 1)):
                     if i < w and j < h and color[j][i] != color[y][x] and shade[j][i] <= 2 and \
                             {color[y][x], color[j][i]} not in NO_OUTLINE.get(name, ()):
-                        out[y][x] = 1
+                        out[0][y][x] = out[1][y][x] = 1
     return out
 
 
-def columns(bits):
-    """Pack into the panel's layout: one column after another, bottom pixel first."""
-    data = []
-    for x in range(len(bits[0])):
-        col = [bits[y][x] for y in range(len(bits) - 1, -1, -1)]
-        data += [int("".join(map(str, col[i : i + 8])), 2) for i in range(0, len(col), 8)]
-    return data
+def packed(bits, c, r):
+    """One 8x8 tile in the panel's layout: a byte per column, bottom pixel first."""
+    return tuple(sum(bits[r * 8 + 7 - k][c * 8 + x] << 7 - k for k in range(8)) for x in range(8))
 
 
-def sprite(rows, tile, flip, ink_color):
-    """Rows of cells: 0 = see-through, 1 = white, 2 = black.
+def sprite(rows, flip, paint):
+    """Rows of cells: None = see-through, or a shade.
 
     Two pixels larger on every side than the tiles, for a black outline and a
     white rim that keeps it clear of the scenery.
@@ -326,7 +326,7 @@ def sprite(rows, tile, flip, ink_color):
             tiles.append(tile(row[1]))
         src += [sum(parts, []) for parts in zip(*tiles)]
     h, w = len(src), max(map(len, src))
-    src = [r + [NONE] * (w - len(r)) for r in src]
+    src = [r + [0] * (w - len(r)) for r in src]
     if flip:
         src = [r[::-1] for r in src]
     outside, todo = set(), [(-1, -1)]
@@ -334,17 +334,16 @@ def sprite(rows, tile, flip, ink_color):
         x, y = todo.pop()
         if (x, y) in outside or not (-1 <= x <= w and -1 <= y <= h):
             continue
-        if 0 <= x < w and 0 <= y < h and src[y][x] != NONE:
+        if 0 <= x < w and 0 <= y < h and src[y][x] != 0:
             continue
         outside.add((x, y))
         todo += [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
-    inks = {NONE, {"blue": BLUE, "red": RED, "white": WHITE}[ink_color]}
-    cell = [[0] * (w + 4) for _ in range(h + 4)]
+    cell = [[None] * (w + 4) for _ in range(h + 4)]
     for y in range(h):
         for x in range(w):
             if (x, y) not in outside:
-                cell[y + 2][x + 2] = 2 if src[y][x] in inks else 1
-    for value in (2, 1):  # outline, then rim
+                cell[y + 2][x + 2] = paint[src[y][x]]
+    for value in (BLACK, WHITE):  # outline, then rim
         before = [r[:] for r in cell]
         for y in range(h + 4):
             for x in range(w + 4):
@@ -364,16 +363,9 @@ def c_list(values):
     return "{" + ", ".join(map(str, values)) + "}"
 
 
-HEADER = """// Generated by scripts/extract_mappy_land.py. Do not edit.
-#pragma once
+MARK = "// Generated by scripts/extract_mappy_land.py. Do not edit.\n#pragma once\n\n#include <stdint.h>\n"
 
-#include <stdint.h>
-
-struct sprite {
-    uint8_t w, h;
-    const uint32_t *ink, *mask; // one word per row, leftmost pixel in bit 31
-};
-
+HEADER = MARK + """
 struct spot {
     int16_t x, y;
 };
@@ -403,7 +395,7 @@ struct scene {
     const char *name;
     uint8_t world, part;
     int16_t width, finish;
-    const uint8_t *pixels; // one 20 byte column after another
+    const uint16_t *tiles; // numbers in scene_tiles, a column at a time, bottom first
     uint8_t layouts;
     const struct layout *layout;
 };
@@ -411,17 +403,17 @@ struct scene {
 
 
 def emit_sprites():
-    out = []
+    out = [MARK, '#include "draw.h"', ""]
     for name, frames in SPRITES.items():
         parts = []
         for i, rows in enumerate(frames):
-            cell = sprite(rows, tile, name in FLIP, INK[name.split("_")[0]])
-            for kind, test in (("ink", lambda v: v == 2), ("mask", bool)):
-                words = [sum(1 << (31 - x) for x, v in enumerate(r) if test(v)) for r in cell]
+            cell = sprite(rows, name in FLIP, PAINT[name.split("_")[0]])
+            for kind, shades in (("ink", (BLACK, GRAY)), ("gray", (GRAY,)), ("mask", (WHITE, BLACK, GRAY))):
+                words = [sum(1 << (31 - x) for x, v in enumerate(r) if v in shades) for r in cell]
                 out.append(f"static const uint32_t {name}_{i}_{kind}[] = {{\n    " +
                            ",\n    ".join(", ".join(f"0x{v:08x}" for v in words[k : k + 8])
                                           for k in range(0, len(words), 8)) + "};")
-            parts.append(f"    {{{len(cell[0])}, {len(cell)}, {name}_{i}_ink, {name}_{i}_mask}},")
+            parts.append(f"    {{{len(cell[0])}, {len(cell)}, {name}_{i}_ink, {name}_{i}_gray, {name}_{i}_mask}},")
         out += [f"static const struct sprite spr_{name}[{len(frames)}] = {{", *parts, "};", ""]
     return out
 
@@ -435,8 +427,9 @@ def main():
         sys.exit("expected an .nes file with 128K of program and 32K of graphics")
     PRG, CHR = rom[16 : 16 + 8 * 16384], rom[16 + 8 * 16384 :]
 
-    out = [HEADER, *emit_sprites()]
+    out = [HEADER]
     scenes, used, pictures = [], [0], []
+    numbers_of = {}  # tile -> number
     for world, room, name, width, finish in SCENES:
         layouts = [layout(world, room, r, width, finish, name) for r in range(4)]
         layouts = [l for l in layouts if l]
@@ -444,7 +437,10 @@ def main():
         bits = scene_bitmap(name, cells)
         pictures.append((name, cells, bits, layouts))
         low = name.lower()
-        out.append(f"static const uint8_t {low}_pixels[] = {{\n    {c_bytes(columns(bits))}}};")
+        tiles = [numbers_of.setdefault(tuple(packed(plane, c, r) for plane in bits), len(numbers_of))
+                 for c in range(width) for r in range(ROWS - 1, -1, -1)]
+        out.append(f"static const uint16_t {low}_tiles[] = {{\n    " + ",\n    ".join(
+            ", ".join(map(str, tiles[k : k + 20])) for k in range(0, len(tiles), 20)) + "};")
         for i, l in enumerate(layouts):
             used += [p for p in l["patterns"] if p not in used]
             numbers = [used.index(p) for p in l["patterns"]]
@@ -469,8 +465,12 @@ def main():
                        f"{f'{low}_{i}_shafts' if l['shafts'] else 0}, {low}_{i}_cheese}},")
         out.append("};")
         scenes.append(f"    {{\"{name}\", {world + 1}, {room + 1}, {width * 8}, {finish}, "
-                      f"{low}_pixels, {len(layouts)}, {low}_layouts}},")
+                      f"{low}_tiles, {len(layouts)}, {low}_layouts}},")
     out += ["", "static const struct scene scenes[] = {", *scenes, "};", ""]
+
+    out += ["// Two pictures of each, shown in turn for gray; 8 columns, bottom pixel first",
+            "static const uint8_t scene_tiles[][2][8] = {",
+            *(f"    {c_list(c_list(p) for p in t)}," for t in numbers_of), "};", ""]
 
     # Floor, ladder, post, vine and window tiles
     kinds = [0]
@@ -490,8 +490,9 @@ def main():
             "// A column of them, bottom one first",
             "static const uint8_t floor_patterns[][20] = {",
             *(f"    {c_list(reversed(t))}," for t in table), "};", ""]
-    OUT.write_text("\n".join(out))
-    print(f"Wrote {OUT}")
+    (OUT / "land.h").write_text("\n".join(out))
+    (OUT / "cast.h").write_text("\n".join(emit_sprites()))
+    print(f"Wrote land.h ({len(numbers_of)} tiles) and cast.h to {OUT}")
     if len(sys.argv) == 3:
         preview(Path(sys.argv[2]), pictures)
 
@@ -508,9 +509,10 @@ def preview(folder, pictures):
                     for x, v in enumerate(line):
                         sheet.putpixel((c * 8 + x, r * 8 + y), tuple(bytes.fromhex(NES[palette[v]])))
         for i in range(1 + len(layouts)):
-            for y, row in enumerate(bits):
-                for x, v in enumerate(row):
-                    sheet.putpixel((x, 166 * (i + 1) + y), (0, 0, 0) if v else (255, 255, 255))
+            for y in range(ROWS * 8):
+                for x in range(w):
+                    v = 255 - (bits[0][y][x] + bits[1][y][x]) * 255 // 2
+                    sheet.putpixel((x, 166 * (i + 1) + y), (v, v, v))
         for i, l in enumerate(layouts):
             for c, p in enumerate(l["patterns"]):
                 for r, t in enumerate(floor_tiles(p)):

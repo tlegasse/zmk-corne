@@ -17,12 +17,10 @@
 #include <zmk/split/central.h>
 #include <zmk/split/transport/central.h>
 
+#include "render.h"
 #include "screen.h"
 
 #define TYPING_SIGNAL_MS 300
-#define BEAT_MS 280
-
-static atomic_t beat;
 
 static bool right_half_connected(void) {
     STRUCT_SECTION_FOREACH(zmk_split_transport_central, t) {
@@ -49,8 +47,7 @@ static struct status_view get_status(const zmk_event_t *eh) {
 
     struct status_view v = {
         .usb_output = zmk_endpoints_selected().transport == ZMK_TRANSPORT_USB,
-        .profile = zmk_ble_active_profile_index(),
-        .beat = atomic_get(&beat),
+        .profile = MIN(zmk_ble_active_profile_index(), STATUS_PROFILES - 1),
         .battery_left = zmk_battery_state_of_charge(),
         .battery_right = right_level,
         .layer = zmk_keymap_layer_name(
@@ -63,9 +60,19 @@ static struct status_view get_status(const zmk_event_t *eh) {
     return v;
 }
 
+static atomic_t keys_pressed;
+
+// Only used on the display work queue
+static struct status_view shown = {.battery_right = BATTERY_UNKNOWN};
+
 static void show_status(struct status_view v) {
-    render_status(screen_fb(), &v);
-    screen_show();
+    const bool news = v.usb_output != shown.usb_output || v.profile != shown.profile ||
+                      v.connected[v.profile] != shown.connected[v.profile];
+    shown = v;
+    if (news) {
+        screen_wake(); // let the new speech bubble pop up
+    }
+    screen_redraw();
 }
 
 ZMK_DISPLAY_WIDGET_LISTENER(mappy_status, struct status_view, show_status, get_status)
@@ -75,15 +82,18 @@ ZMK_SUBSCRIPTION(mappy_status, zmk_ble_active_profile_changed);
 ZMK_SUBSCRIPTION(mappy_status, zmk_endpoint_changed);
 ZMK_SUBSCRIPTION(mappy_status, zmk_layer_state_changed);
 
-void screen_start(void) {
-    render_status(screen_fb(), &(struct status_view){.battery_right = BATTERY_UNKNOWN});
-    mappy_status_init();
-}
+const uint32_t screen_keep_moving_ms = 3000;
+
+void screen_start(void) { mappy_status_init(); }
+
+bool screen_step(bool typing) { return house_step(typing, atomic_clear(&keys_pressed)); }
+
+void screen_draw(uint8_t *fb) { house_draw(fb, &shown); }
 
 // The right half sees its own keys but not ours, so pass on a signal, at most
 // a few times a second to keep radio use low.
 static int typing_listener(const zmk_event_t *eh) {
-    static int64_t last_sent = -TYPING_SIGNAL_MS, last_beat;
+    static int64_t last_sent = -TYPING_SIGNAL_MS;
     const struct zmk_position_state_changed *ev = as_zmk_position_state_changed(eh);
 
     if (ev && ev->state && ev->source == ZMK_POSITION_STATE_CHANGE_SOURCE_LOCAL &&
@@ -96,13 +106,9 @@ static int typing_listener(const zmk_event_t *eh) {
         last_sent = k_uptime_get();
         zmk_split_central_invoke_behavior(0, &binding, event, true);
     }
-    // Keys from both halves arrive here: march to the typing.
-    if (ev && ev->state && zmk_display_is_initialized() &&
-        k_uptime_get() - last_beat >= BEAT_MS) {
-        last_beat = k_uptime_get();
-        atomic_inc(&beat);
-        mappy_status_refresh_state(NULL);
-        k_work_submit_to_queue(zmk_display_work_q(), &mappy_status_work);
+    if (ev && ev->state) { // from either half
+        atomic_inc(&keys_pressed);
+        screen_wake();
     }
     return ZMK_EV_EVENT_BUBBLE;
 }

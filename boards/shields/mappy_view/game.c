@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "cast.h"
 #include "draw.h"
 #include "land.h"
 
@@ -10,24 +11,30 @@
 
 // Everything moves at the game's own scale: one screen pixel per game pixel,
 // which makes its four floors exactly as tall as the screen. Speeds and jumps
-// were measured in the original, and halved from 60 to 30 frames a second.
+// were measured in the original, and slowed to 9/16: we show a quarter of its
+// width, so everything goes by faster. There are 30 frames a second.
 #define FLOORS 4
 #define BOTTOM 3 // floors are numbered from the top
 #define FLOOR_Y(n) (32 + (n) * 40)
 #define COLUMN 8 // the floor plans are in columns this wide
 #define SHAFT_W 32
 
-#define AIR_SPEED 4    // up and down the trampolines: always the same
-#define LAUNCH_SPEED 6 // just after leaving one
+// Pixels per frame. SPEED: one more every so many frames.
+#define SPEED(pixels, every) ((pixels) + (g.frame % (every) == 0))
+#define AIR_SPEED SPEED(2, 4) // up and down the trampolines: always the same
+#define LAUNCH_SPEED 4        // just after leaving one
 #define LAUNCH_FRAMES 3
-#define CLIMB_SPEED 3
+#define CLIMB_SPEED SPEED(1, 2)
+#define CAT_SPEED SPEED(2, 4) // when catching up
+#define CAT_SPRINT 4          // out of sight
 #define SKY 30 // highest the feet go, so that the head stays in view
 
-#define STEP 4 // sideways speed when hopping on or off
-static const int8_t hop_on[] = {-4, -6, -2, 0};     // heights over the edge
-static const int8_t hop_off[] = {-3, -6, -7, -5, 0}; // and back onto a floor
-static const int8_t dip[] = {3, 5, 2};               // the trampoline, when bouncing
-static const int8_t deep_dip[] = {3, 6, 7, 6, 3};    // and before getting off
+#define STEP 2 // sideways speed when hopping on or off
+static const int8_t hop_on[] = {-2, -4, -6, -6, -4, -2, 0};              // heights over the edge
+static const int8_t hop_off[] = {-2, -3, -5, -6, -7, -7, -6, -4, -2, 0}; // and back onto a floor
+static const int8_t dip[] = {2, 4, 5, 4, 2};                // the trampoline, when bouncing
+static const int8_t deep_dip[] = {1, 3, 5, 6, 7, 6, 5, 3, 1}; // and before getting off
+#define HANG_FRAMES 15
 
 #define CAMERA_X 38 // where Mappy is on the screen
 #define WIPE_FRAMES 14
@@ -236,7 +243,7 @@ static bool can_stand(void) {
 }
 
 static int run_speed(const struct actor *a, bool run) {
-    const int stride = 2 + g.frame % 2; // 2.5 pixels a frame
+    const int stride = 1 + (g.frame % 5 % 2); // 1.4 pixels a frame
 
     if (a == &mappy) {
         return run || !can_stand() ? stride : 0;
@@ -247,7 +254,7 @@ static int run_speed(const struct actor *a, bool run) {
         !way(FLOOR, a->floor, g.plan->shaft[mappy.shaft].x)) {
         gap = 0;
     }
-    return behind > 120 ? 6 : behind > gap + 8 ? 4 : behind > gap ? stride : 0;
+    return behind > 120 ? CAT_SPRINT : behind > gap + 8 ? CAT_SPEED : behind > gap ? stride : 0;
 }
 
 static void leap(struct actor *a, int x, int y) {
@@ -258,7 +265,7 @@ static void leap(struct actor *a, int x, int y) {
     a->from_y = a->y;
     a->to_x = x;
     a->to_y = y;
-    a->frames = far < 16 ? 6 : (far + 3) / 3;
+    a->frames = far < 16 ? 11 : far * 3 / 5 + 1;
 }
 
 // Across a gap without a trampoline: on to the next vine, or the far side.
@@ -426,16 +433,16 @@ static void move(struct actor *a, bool run) {
         }
         break;
     case CLIMB: {
-        int to = FLOOR_Y(a->floor);
-        a->y += a->y > to ? -CLIMB_SPEED : CLIMB_SPEED;
-        if (a->y - to < CLIMB_SPEED && to - a->y < CLIMB_SPEED) {
+        int to = FLOOR_Y(a->floor), speed = CLIMB_SPEED;
+        a->y += a->y > to ? -speed : speed;
+        if (a->y - to < speed && to - a->y < speed) {
             a->x++; // off the ladder's middle, so as not to take it again
             land(a);
         }
         break;
     }
     case LEAP: {
-        int t = ++a->t, n = a->frames, high = 8 + n;
+        int t = ++a->t, n = a->frames, high = 8 + n * 9 / 16;
         a->x = a->from_x + (a->to_x - a->from_x) * t / n;
         a->y = a->from_y + (a->to_y - a->from_y) * t / n - 4 * high * t * (n - t) / (n * n);
         if (t >= n) {
@@ -451,8 +458,8 @@ static void move(struct actor *a, bool run) {
     }
     case HANG:
         // Slide down a little. Cats wait for Mappy to move on.
-        a->y += a->t % 2 && a->t < 8;
-        if (++a->t >= 8 && (a == &mappy || mappy.shaft != a->shaft || mappy.x - a->x > 44)) {
+        a->y += a->t % 2 && a->t < HANG_FRAMES;
+        if (++a->t >= HANG_FRAMES && (a == &mappy || mappy.shaft != a->shaft || mappy.x - a->x > 44)) {
             leap_on(a);
         }
         a->t = a->t > 100 ? 100 : a->t;
@@ -483,7 +490,7 @@ void game_step(bool run) {
     }
     for (int i = 0; i < g.plan->shafts; i++) {
         for (int f = 0; f < FLOORS; f++) {
-            if (g.wobble[i][f] && ++g.wobble[i][f] > 12) {
+            if (g.wobble[i][f] && ++g.wobble[i][f] > WOBBLE_FRAMES) {
                 g.wobble[i][f] = 0;
             }
         }
@@ -532,21 +539,6 @@ bool game_resting(void) {
 
 // ----------------------------------------------------------------- Drawing
 
-// (x, y): the middle of the bottom edge, not counting the sprite's rim.
-static void draw_sprite(uint8_t *fb, int x, int y, const struct sprite *s, bool grounded) {
-    int left = x - s->w / 2, top = y - s->h + 2;
-
-    // Feet merge with the floor, so leave out the white rim below them.
-    for (int j = 0; j < s->h - grounded; j++) {
-        uint32_t mask = s->mask[j], ink = s->ink[j];
-        for (int i = 0; mask; i++, mask <<= 1, ink <<= 1) {
-            if (mask & 1u << 31) {
-                set_px(fb, left + i, top + j, ink >> 31);
-            }
-        }
-    }
-}
-
 static void draw_mat(uint8_t *fb, int i, int floor, int camera) {
     int left = g.plan->shaft[i].x - camera, level = FLOOR_Y(floor), low = 0;
 
@@ -559,16 +551,21 @@ static void draw_mat(uint8_t *fb, int i, int floor, int camera) {
             low = a->y - level;
         }
     }
-    if (!low && g.wobble[i][floor]) {
-        static const int8_t wobble[] = {-3, -3, -2, 1, 2, 2, 0, -1, -1, 0, 1, 0, 0};
-        low = wobble[g.wobble[i][floor]];
-    }
-    for (int x = 0; x < SHAFT_W; x++) {
-        int from = x < SHAFT_W / 2 ? x + 1 : SHAFT_W - x, half = SHAFT_W / 2;
-        int bend = low * from * (2 * half - from);
-        int y = level + (bend + (bend > 0 ? 1 : -1) * half * half / 2) / (half * half);
-        fill(fb, left + x, y - 1, 1, 4, false);
-        fill(fb, left + x, y, 1, 2, true);
+    draw_trampoline(fb, left, level, SHAFT_W, low ? low : wobble(g.wobble[i][floor]));
+}
+
+static void draw_scenery(uint8_t *fb, int camera) {
+    const uint16_t *tiles = scenes[g.scene].tiles + camera / COLUMN * FB_STRIDE;
+
+    for (int x = 0, part = camera % COLUMN; x < SCREEN_W; x++) {
+        for (int r = 0; r < FB_STRIDE; r++) {
+            fb[x * FB_STRIDE + r] = scene_tiles[tiles[r]][0][part];
+            fb[FB_SIZE + x * FB_STRIDE + r] = scene_tiles[tiles[r]][1][part];
+        }
+        if (++part == COLUMN) {
+            part = 0;
+            tiles += FB_STRIDE;
+        }
     }
 }
 
@@ -579,7 +576,8 @@ static void draw_floors(uint8_t *fb, int camera) {
         const uint8_t *column = floor_patterns[g.plan->patterns[at / COLUMN]];
         for (int r = 0; r < FB_STRIDE; r++) {
             if (column[r]) {
-                fb[x * FB_STRIDE + r] = floor_tiles[column[r]][at % COLUMN];
+                fb[x * FB_STRIDE + r] = fb[FB_SIZE + x * FB_STRIDE + r] =
+                    floor_tiles[column[r]][at % COLUMN];
             }
         }
     }
@@ -608,7 +606,7 @@ static void draw_wipe(uint8_t *fb, int cx, int cy, int radius) {
 static void draw_card(uint8_t *fb) {
     char line[16];
 
-    memset(fb, 0xff, FB_SIZE);
+    clear(fb, BLACK);
     snprintf(line, sizeof(line), "%u-%u", scenes[g.scene].world, scenes[g.scene].part);
     text_center(fb, 32, 1, 1, false, "STAGE");
     text_center(fb, 44, 1, 1, false, line);
@@ -629,7 +627,7 @@ void game_draw(uint8_t *fb, bool linked) {
 
     int camera = mappy.x - CAMERA_X;
     camera = camera < 0 ? 0 : camera > s->width - SCREEN_W ? s->width - SCREEN_W : camera;
-    memcpy(fb, s->pixels + camera * FB_STRIDE, FB_SIZE);
+    draw_scenery(fb, camera);
 
     draw_floors(fb, camera);
     for (int i = 0; i < g.plan->shafts; i++) {
@@ -656,9 +654,9 @@ void game_draw(uint8_t *fb, bool linked) {
         } else if (a->state == HANG) {
             pose = &a->jump[0];
         } else if (a->state != RUN && a->state != CLIMB) {
-            pose = &a->jump[(g.frame / 4 + i) % a->jump_frames];
+            pose = &a->jump[(g.frame / 7 + i) % a->jump_frames];
         } else if (a->moving) {
-            pose = &a->run[(g.frame / 4 + i) % a->run_frames];
+            pose = &a->run[(g.frame / 7 + i) % a->run_frames];
         } else {
             pose = i ? &a->run[0] : &spr_mappy_idle[0];
         }

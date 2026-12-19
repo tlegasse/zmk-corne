@@ -1,13 +1,28 @@
+// What the two halves share: showing pictures, and animating while you type.
 #pragma once
 
-#include "render.h"
+#include <stdbool.h>
+#include <stdint.h>
 
-// The bitmap shown on screen. Only touch it from the display work queue.
-uint8_t *screen_fb(void);
+#include "draw.h"
 
-// Push the bitmap to the panel. Works even while ZMK's display tick is
-// stopped because the keyboard is idle.
-void screen_show(void);
+// Someone typed: animate until a while after the last time this was
+// called. Safe to call from anywhere.
+void screen_wake(void);
 
-// Implemented by each half; called once the screen exists.
+// Something to show has changed. Safe to call from anywhere.
+void screen_redraw(void);
+
+// ------- Implemented by each half; called from the display work queue only
+
+// How long to keep moving after the last key press. Costs battery.
+extern const uint32_t screen_keep_moving_ms;
+
+// Called once, before anything else.
 void screen_start(void);
+
+// Advance the animation by one frame, 30 times a second. With typing false,
+// bring it to an end; returns false once there is nothing left to move.
+bool screen_step(bool typing);
+
+void screen_draw(uint8_t *fb);

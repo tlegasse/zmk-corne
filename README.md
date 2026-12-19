@@ -36,12 +36,12 @@ thumbs. The outer column and outer thumbs are extras.
 
 | # | Layer    | Reached by                    | Contents |
 |---|----------|-------------------------------|----------|
-| 0 | BASE     | default                       | Dvorak (via OS). Hold A: FNC. Hold S/L: Ctrl, D: Alt, K: AltGr. Thumbs: Ctrl, Shift, Space/SYM, Backspace/EXT, Enter/GUI, SETTINGS |
+| 0 | BASE     | default                       | Dvorak (via OS). Hold A: FNC. Hold S/L: Ctrl, D: Alt, K: AltGr. Thumbs: Ctrl, Shift, Space/SYM, Backspace/EXT, Enter/GUI, GMOD. Lower left corner: tap for Ctrl-A (tmux prefix), hold for GUI |
 | 1 | SYM      | hold Space                    | Brackets, grouping, arithmetic/comparison symbols |
 | 2 | EXT      | hold Backspace                | Right-hand numpad, left-hand GUI/Ctrl/Alt/Shift, media keys |
 | 3 | FNC      | hold A                        | Arrows, Home/End, word jumps, tab switching, copy/cut/paste/undo/redo, select all, open line below, Shift toggle for selecting |
-| 4 | SETTINGS | hold Space + Backspace, or right outer thumb | Bootloader (Q and P positions), Bluetooth slots 1–5 and reset-all on the number keys (see [Bluetooth](#bluetooth)) |
-| 5 | GMOD     | combo Backspace + Enter       | GUI+1..0 workspace switching; left Shift thumb moves windows |
+| 4 | SETTINGS | hold Space + Backspace    | Bootloader (Q and P positions), Bluetooth slots 1–5 and reset-all on the number keys (see [Bluetooth](#bluetooth)) |
+| 5 | GMOD     | hold right outer thumb, or Backspace + Enter | GUI+1..0 workspace switching; add Shift (F position or Shift thumb) to move windows |
 
 ### Combos (BASE only, 35 ms)
 
@@ -60,7 +60,7 @@ thumbs. The outer column and outer thumbs are extras.
 | Setting                        | Value |
 |--------------------------------|-------|
 | Tapping term                   | 200 ms, `balanced` flavor (≈ QMK permissive hold) |
-| Quick-tap                      | 125 ms; 0 for Space and Enter |
+| Quick-tap                      | 125 ms; 0 for Space, Enter and Ctrl-A/GUI |
 | Prior-idle (flow tap)          | 150 ms on home-row mods, 100 ms on A, none on thumbs |
 | Home-row mods                  | Only hold with the opposite hand or a thumb (≈ chordal hold) |
 | Retro-tap                      | Space, Backspace |
@@ -73,25 +73,35 @@ All of this lives in the `behaviors` block at the top of
 
 Both screens come from the `mappy_view` shield in `boards/shields/mappy_view`.
 
-- **Left:** an NES-style menu. The hand points at where your typing goes: USB,
-  or one of the five Bluetooth slots. A slot is `ON` (connected), `OFF`
-  (paired, not connected), `PAIR` (empty and ready to pair) or `...` (empty).
-  While typing over USB, the small arrow marks the selected slot. Below are
-  both batteries (Mappy is the left half, the cat the right; `--` means not
-  connected) and the current layer.
+- **Left:** Mappy's house.
+  - The sign under the roof shows the current layer.
+  - Mappy says where your typing goes: `USB` or `BT` 1 to 5, and whether that is
+    `ON` (connected), `OFF` (paired, not connected) or ready to `PAIR`.
+  - The doors are the five Bluetooth slots: white is connected, black is paired
+    but not connected, dotted is empty. The arrow marks the selected one.
+  - The cellar shows both batteries, as cheese (left half) and fish (right
+    half). `--` means not connected; the letter blinks at 15% or less.
+  - Mappy is asleep here: he does his running on the other half. While you
+    type, the chimney smokes hearts and a cat tries to sneak past the doors.
 - **Right:** a game of Mappy-Land plays while you type on either half: all
   eight worlds and the rooms inside them (17 stages), each with the original's
   floor layouts, one picked at random every time. Mappy bounces, climbs and
   swings from vines on his way to the exit, with the cats in pursuit. It
-  starts in a random stage, and stops a few seconds after you do, to save the
-  battery.
+  starts in a random stage. It runs at a bit over half of the original's speed.
+
+After the last key, the left half keeps moving for 3 seconds and the right half
+for 30; then they stand still to save the battery. To change that, set
+`screen_keep_moving_ms` in `status.c` (left) or `chase.c` (right).
+The panel is black and white; gray is made by showing two pictures in
+turn, 60 a second, with every gray pixel black in one of them. Standing still,
+gray becomes a checkerboard.
 
 The artwork is generated, and only needs regenerating to change it:
 
 - `scripts/extract_mappy.py <Mappy tile sheet>` writes `art.h`, the left
   half's icons and font (needs Python with Pillow).
-- `scripts/extract_mappy_land.py <Mappy-Land (USA) ROM>` writes `land.h`, the
-  stages and characters. Add a folder name to also get a picture of every
+- `scripts/extract_mappy_land.py <Mappy-Land (USA) ROM>` writes `land.h`
+  and `cast.h`, the stages and characters. Add a folder name to also get a picture of every
   stage (needs Pillow). The ROM is not part of this repo.
 
 ## Making changes
