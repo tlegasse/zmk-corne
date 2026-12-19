@@ -9,7 +9,9 @@ manifest:
   projects:
     - name: zmk
       remote: zmkfirmware
-      revision: main
+      # Pinned: ZMK main moved to Zephyr 4 board names (nice_nano//zmk),
+      # and zmk-nice-oled main targets v0.3.0.
+      revision: v0.3.0
       import: app/west.yml
     - name: zmk-nice-oled
       remote: mctechnology17

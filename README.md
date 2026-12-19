@@ -15,7 +15,7 @@ type is Dvorak (e.g. `LC(SEMI)` is Ctrl-S on screen).
 |-------------------------|----------------------------------------------------|
 | `config/corne.keymap`   | Layers, hold-taps, combos, macros                  |
 | `config/corne.conf`     | Kconfig: display, debounce                         |
-| `config/west.yml`       | ZMK + `zmk-nice-oled` module versions              |
+| `config/west.yml`       | ZMK (pinned to v0.3.0) + `zmk-nice-oled` versions  |
 | `build.yaml`            | Which halves/shields GitHub Actions builds         |
 | `.github/workflows/`    | Build workflow (ZMK's reusable user-config build)  |
 | `crab_boom/`            | Original QMK Sweep keymap, reference only          |
